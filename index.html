@@ -1,0 +1,559 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>NEW STRIKE 3D</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#111;font-family:Arial;touch-action:none}
+canvas{display:block}
+#ui{position:fixed;inset:0;color:white;pointer-events:none}
+#info{position:absolute;top:12px;left:14px;font-size:16px;line-height:1.55;text-shadow:2px 2px 4px black}
+#aim{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px}
+#move{position:absolute;bottom:30px;left:22px;width:120px;height:120px;border:3px solid white;border-radius:50%;background:#ffffff30;pointer-events:auto}
+#stick{position:absolute;left:34px;top:34px;width:46px;height:46px;border-radius:50%;background:#ddd}
+.btn{position:absolute;pointer-events:auto;border:3px solid white;border-radius:50%;color:white;font-weight:bold;touch-action:none}
+#shoot{right:20px;bottom:45px;width:88px;height:88px;background:#d62828}
+#reload{right:120px;bottom:55px;width:66px;height:66px;background:#444;font-size:11px}
+#message{position:absolute;top:43%;width:100%;text-align:center;font-size:24px;text-shadow:2px 2px 4px black}
+#soundStatus{position:absolute;right:12px;top:12px;font-size:12px;text-shadow:1px 1px 3px black}
+</style>
+</head>
+<body>
+
+<div id="ui">
+ <div id="info">
+  NEW STRIKE 3D<br>
+  ❤️ Здоровье: <span id="hp">100</span><br>
+  🎯 Враги: <span id="count">6</span><br>
+  🔫 Патроны: <span id="ammo">30</span>/90
+ </div>
+ <div id="soundStatus">Звук: готов</div>
+ <div id="aim">+</div>
+ <div id="message"></div>
+ <div id="move"><div id="stick"></div></div>
+ <button class="btn" id="reload">RELOAD</button>
+ <button class="btn" id="shoot">ОГОНЬ</button>
+</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+// ================= СЦЕНА =================
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x8bc5d8);
+scene.fog=new THREE.Fog(0x8bc5d8,35,100);
+
+const camera=new THREE.PerspectiveCamera(
+ 75,innerWidth/innerHeight,.1,200
+);
+camera.position.set(0,1.7,8);
+camera.rotation.order='YXZ';
+
+const renderer=new THREE.WebGLRenderer({antialias:false});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+// ================= СВЕТ =================
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x59634b,2));
+
+const sun=new THREE.DirectionalLight(0xfff0d5,2);
+sun.position.set(-15,30,15);
+sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024);
+scene.add(sun);
+
+function mat(color){
+ return new THREE.MeshStandardMaterial({
+  color,roughness:.85
+ });
+}
+
+// ================= КАРТА =================
+
+const ground=new THREE.Mesh(
+ new THREE.PlaneGeometry(200,200),
+ mat(0x536f3e)
+);
+ground.rotation.x=-Math.PI/2;
+ground.receiveShadow=true;
+scene.add(ground);
+
+function building(x,z,w,h,d,color){
+ const b=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),mat(color)
+ );
+ b.position.set(x,h/2,z);
+ b.castShadow=true;
+ b.receiveShadow=true;
+ scene.add(b);
+
+ const roof=new THREE.Mesh(
+  new THREE.BoxGeometry(w+.15,.18,d+.15),
+  mat(0x34383a)
+ );
+ roof.position.set(x,h+.08,z);
+ scene.add(roof);
+}
+
+building(-7,-8,5,4,5,0x777b78);
+building(7,-13,5,6,5,0x85817b);
+building(0,-23,8,5,5,0x777c80);
+building(-13,-22,5,5,6,0x777b75);
+building(14,-28,6,7,5,0x777b78);
+building(-20,-35,7,5,7,0x777b78);
+building(20,-43,7,6,7,0x777b78);
+
+for(let i=0;i<18;i++){
+ const x=Math.random()*60-30;
+ const z=-Math.random()*65-5;
+
+ const trunk=new THREE.Mesh(
+  new THREE.BoxGeometry(.3,2,.3),mat(0x60462e)
+ );
+ trunk.position.set(x,1,z);
+ scene.add(trunk);
+
+ const leaves=new THREE.Mesh(
+  new THREE.BoxGeometry(1.8,1.8,1.8),mat(0x315c32)
+ );
+ leaves.position.set(x,2.8,z);
+ leaves.castShadow=true;
+ scene.add(leaves);
+}
+
+// ================= РУКИ И ОРУЖИЕ =================
+
+const weapon=new THREE.Group();
+camera.add(weapon);
+
+function block(parent,w,h,d,color,x,y,z){
+ const mesh=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),mat(color)
+ );
+ mesh.position.set(x,y,z);
+ mesh.castShadow=true;
+ parent.add(mesh);
+ return mesh;
+}
+
+// Руки
+block(weapon,.30,.35,.75,0xb98966,.48,-.55,-.35);
+block(weapon,.30,.35,.75,0xb98966,-.30,-.55,-.75);
+
+// Рукава
+block(weapon,.32,.38,.30,0x344a36,.48,-.55,-.08);
+block(weapon,.32,.38,.30,0x344a36,-.30,-.55,-.48);
+
+// Кисти
+block(weapon,.29,.23,.30,0xd5a17b,.48,-.49,-.72);
+block(weapon,.29,.23,.30,0xd5a17b,-.30,-.49,-1.08);
+
+// Автомат
+block(weapon,.24,.25,1.05,0x202326,.10,-.36,-.85);
+block(weapon,.20,.12,.95,0x353a3c,.10,-.22,-.85);
+block(weapon,.10,.10,.75,0x151719,.10,-.30,-1.65);
+block(weapon,.19,.48,.28,0x25292b,.10,-.68,-.67);
+block(weapon,.25,.25,.40,0x303537,.10,-.34,-.25);
+block(weapon,.16,.36,.20,0x17191b,.10,-.62,-.55);
+
+// Прицел
+block(weapon,.13,.13,.22,0x111415,.10,-.08,-.90);
+
+// Вспышка
+const flash=new THREE.Mesh(
+ new THREE.BoxGeometry(.28,.28,.22),
+ new THREE.MeshBasicMaterial({color:0xffbb33})
+);
+flash.position.set(.10,-.30,-2.05);
+flash.visible=false;
+weapon.add(flash);
+
+// ================= НАСТОЯЩИЕ АУДИОФАЙЛЫ =================
+
+// Эти файлы нужно загрузить в папку sounds на GitHub.
+const gunShot=new Audio('./sounds/gunshots.mp3');
+const machineGun=new Audio('./sounds/m249.mp3');
+
+gunShot.volume=.8;
+machineGun.volume=.75;
+machineGun.loop=true;
+
+let soundReady=false;
+
+async function unlockSound(){
+ try{
+  await gunShot.play();
+  gunShot.pause();
+  gunShot.currentTime=0;
+  soundReady=true;
+  document.getElementById('soundStatus').textContent='Звук: включён';
+ }catch(e){
+  document.getElementById('soundStatus').textContent='Нажми ОГОНЬ';
+ }
+}
+
+function playSingle(){
+ if(!soundReady)return;
+ gunShot.currentTime=0;
+ gunShot.play().catch(()=>{});
+}
+
+function startAutomatic(){
+ if(!soundReady)return;
+ machineGun.currentTime=0;
+ machineGun.play().catch(()=>{});
+}
+
+function stopAutomatic(){
+ machineGun.pause();
+ machineGun.currentTime=0;
+}
+
+// ================= ВРАГИ =================
+
+let enemies=[];
+
+function createEnemy(x,z){
+ const enemy=new THREE.Group();
+
+ const skin=mat(0xd6ad88);
+ const shirt=mat(0xa51f25);
+ const pants=mat(0x303a40);
+ const hair=mat(0x171512);
+ const black=mat(0x111111);
+
+ function part(w,h,d,m,x,y,z){
+  const obj=new THREE.Mesh(
+   new THREE.BoxGeometry(w,h,d),m
+  );
+  obj.position.set(x,y,z);
+  obj.castShadow=true;
+  enemy.add(obj);
+  return obj;
+ }
+
+ // Тело
+ part(.75,.85,.4,shirt,0,1.05,0);
+
+ // Голова
+ part(.58,.65,.55,skin,0,1.85,0);
+
+ // Волосы
+ part(.60,.16,.58,hair,0,2.25,0);
+ part(.60,.25,.12,hair,0,2.12,-.22);
+
+ // Глаза и рот
+ part(.08,.07,.035,black,-.15,1.92,.28);
+ part(.08,.07,.035,black,.15,1.92,.28);
+ part(.13,.035,.035,black,0,1.73,.29);
+
+ // Руки
+ part(.22,.8,.25,skin,-.49,1.02,0);
+ part(.22,.8,.25,skin,.49,1.02,0);
+
+ // Ноги
+ part(.32,.8,.35,pants,-.2,.25,0);
+ part(.32,.8,.35,pants,.2,.25,0);
+
+ // Обувь
+ part(.34,.18,.45,black,-.2,-.18,.05);
+ part(.34,.18,.45,black,.2,-.18,.05);
+
+ enemy.position.set(x,0,z);
+ enemy.userData.health=100;
+ enemy.userData.attackTimer=0;
+ enemy.userData.phase=Math.random()*6;
+
+ scene.add(enemy);
+ enemies.push(enemy);
+}
+
+for(let i=0;i<6;i++){
+ createEnemy(Math.random()*14-7,-12-Math.random()*20);
+}
+
+function updateCount(){
+ document.getElementById('count').textContent=enemies.length;
+}
+
+// ================= ЗДОРОВЬЕ И ПАТРОНЫ =================
+
+let hp=100;
+let ammo=30;
+let reserve=90;
+let reloading=false;
+let firing=false;
+let recoil=0;
+let fireTimer=0;
+
+const hpText=document.getElementById('hp');
+const ammoText=document.getElementById('ammo');
+const message=document.getElementById('message');
+
+// ================= СТРЕЛЬБА =================
+
+function shoot(){
+ if(reloading||hp<=0||ammo<=0)return false;
+
+ ammo--;
+ ammoText.textContent=ammo;
+
+ recoil=.16;
+ flash.visible=true;
+ setTimeout(()=>flash.visible=false,65);
+
+ const ray=new THREE.Raycaster();
+ ray.setFromCamera(new THREE.Vector2(0,0),camera);
+
+ const hits=ray.intersectObjects(
+  enemies.flatMap(e=>e.children),false
+ );
+
+ if(hits.length){
+  const enemy=enemies.find(e=>
+   e.children.includes(hits[0].object)
+  );
+
+  if(enemy){
+   enemy.userData.health-=50;
+
+   if(enemy.userData.health<=0){
+    scene.remove(enemy);
+    enemies=enemies.filter(e=>e!==enemy);
+    updateCount();
+   }
+  }
+ }
+ return true;
+}
+
+// Удержание кнопки — автоматическая стрельба
+function beginFire(e){
+ e.preventDefault();
+ if(firing||hp<=0)return;
+
+ firing=true;
+ unlockSound();
+
+ if(ammo<=0){
+  reload();
+  return;
+ }
+
+ const firstShot=shoot();
+ if(!firstShot)return;
+
+ // При коротком нажатии используется одиночная запись.
+ // При удержании включается запись M249.
+ playSingle();
+
+ fireTimer=setTimeout(()=>{
+  if(firing){
+   startAutomatic();
+   autoFire();
+  }
+ },180);
+}
+
+function autoFire(){
+ if(!firing||reloading||hp<=0)return;
+
+ if(ammo<=0){
+  stopFire();
+  reload();
+  return;
+ }
+
+ if(shoot()){
+  fireTimer=setTimeout(autoFire,110);
+ }
+}
+
+function stopFire(){
+ firing=false;
+ clearTimeout(fireTimer);
+ stopAutomatic();
+}
+
+const shootButton=document.getElementById('shoot');
+shootButton.addEventListener('pointerdown',beginFire);
+shootButton.addEventListener('pointerup',stopFire);
+shootButton.addEventListener('pointercancel',stopFire);
+shootButton.addEventListener('lostpointercapture',stopFire);
+
+// ================= ПЕРЕЗАРЯДКА =================
+
+function reload(){
+ if(reloading||ammo===30||reserve<=0||hp<=0)return;
+
+ stopFire();
+ reloading=true;
+ message.textContent='ПЕРЕЗАРЯДКА';
+ weapon.rotation.x=.3;
+
+ setTimeout(()=>{
+  const amount=Math.min(30-ammo,reserve);
+  ammo+=amount;
+  reserve-=amount;
+
+  ammoText.textContent=ammo;
+  message.textContent='';
+  weapon.rotation.x=0;
+  reloading=false;
+ },1800);
+}
+
+document.getElementById('reload').addEventListener('pointerdown',e=>{
+ e.preventDefault();
+ reload();
+});
+
+// ================= ДЖОЙСТИК =================
+
+let joy={x:0,y:0};
+const move=document.getElementById('move');
+const stick=document.getElementById('stick');
+
+move.addEventListener('pointerdown',e=>{
+ move.setPointerCapture(e.pointerId);
+ updateJoy(e);
+});
+
+move.addEventListener('pointermove',e=>{
+ if(e.buttons)updateJoy(e);
+});
+
+function updateJoy(e){
+ const r=move.getBoundingClientRect();
+ let x=e.clientX-r.left-60;
+ let y=e.clientY-r.top-60;
+ const d=Math.hypot(x,y);
+
+ if(d>40){
+  x=x/d*40;
+  y=y/d*40;
+ }
+
+ joy.x=x/40;
+ joy.y=y/40;
+ stick.style.transform=`translate(${x}px,${y}px)`;
+}
+
+function stopJoy(){
+ joy={x:0,y:0};
+ stick.style.transform='translate(0,0)';
+}
+
+move.addEventListener('pointerup',stopJoy);
+move.addEventListener('pointercancel',stopJoy);
+
+// ================= ПОВОРОТ КАМЕРЫ =================
+
+let lookId=null,lastX=0,lastY=0;
+
+renderer.domElement.addEventListener('pointerdown',e=>{
+ lookId=e.pointerId;
+ lastX=e.clientX;
+ lastY=e.clientY;
+});
+
+renderer.domElement.addEventListener('pointermove',e=>{
+ if(lookId!==e.pointerId)return;
+
+ const dx=e.clientX-lastX;
+ const dy=e.clientY-lastY;
+
+ camera.rotation.y-=dx*.004;
+ camera.rotation.x-=dy*.004;
+
+ camera.rotation.x=Math.max(
+  -1.3,Math.min(1.3,camera.rotation.x)
+ );
+
+ lastX=e.clientX;
+ lastY=e.clientY;
+});
+
+renderer.domElement.addEventListener('pointerup',()=>lookId=null);
+renderer.domElement.addEventListener('pointercancel',()=>lookId=null);
+
+// ================= ИГРОВОЙ ЦИКЛ =================
+
+let last=0;
+let walkTime=0;
+
+function animate(time){
+ requestAnimationFrame(animate);
+
+ const dt=Math.min((time-last)/1000,.05);
+ last=time;
+
+ // Движение вперёд и назад
+ const forward=new THREE.Vector3();
+ camera.getWorldDirection(forward);
+ forward.y=0;
+ forward.normalize();
+
+ // Правильное направление влево и вправо
+ const right=new THREE.Vector3()
+ .crossVectors(forward,new THREE.Vector3(0,1,0));
+
+ const moving=Math.abs(joy.x)+Math.abs(joy.y)>.1;
+
+ camera.position.addScaledVector(forward,-joy.y*5*dt);
+ camera.position.addScaledVector(right,joy.x*5*dt);
+
+ camera.position.x=THREE.MathUtils.clamp(camera.position.x,-30,30);
+ camera.position.z=THREE.MathUtils.clamp(camera.position.z,-60,15);
+
+ // Анимация рук
+ recoil=Math.max(0,recoil-dt*.8);
+ weapon.position.z=recoil;
+
+ walkTime+=dt*8;
+ weapon.position.y=moving?-Math.abs(Math.sin(walkTime))*.025:0;
+
+ // Противники
+ enemies.forEach(enemy=>{
+  const dir=new THREE.Vector3().subVectors(
+   camera.position,enemy.position
+  );
+  dir.y=0;
+
+  if(dir.length()>2){
+   dir.normalize();
+   enemy.position.addScaledVector(dir,1.1*dt);
+   enemy.lookAt(camera.position.x,0,camera.position.z);
+  }
+
+  enemy.userData.phase+=dt*5;
+  enemy.position.y=Math.abs(
+   Math.sin(enemy.userData.phase)
+  )*.035;
+ });
+
+ renderer.render(scene,camera);
+}
+
+animate(0);
+
+// ================= ИЗМЕНЕНИЕ РАЗМЕРА =================
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
